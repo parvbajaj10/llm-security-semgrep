@@ -1,0 +1,56 @@
+rules:
+  - id: user-input-in-system-prompt
+    message: >-
+      Request data flows into the system prompt ($SINK). The system prompt is the highest-trust
+      part of the context; putting user-controlled text there lets the user rewrite the model's
+      instructions (direct prompt injection) and often exposes the rest of the prompt. Keep the
+      system prompt static and pass user input in a user-role message, clearly delimited.
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - pattern: flask.request.$ATTR
+      - pattern: request.args.get(...)
+      - pattern: request.form.get(...)
+      - pattern: request.get_json(...)
+      - pattern: request.json
+      - pattern: request.GET.get(...)
+      - pattern: request.POST.get(...)
+      - pattern: request.data
+      - patterns:
+          - pattern-inside: |
+              @$APP.$METHOD(...)
+              def $F(..., $PARAM: str, ...):
+                ...
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|api_route)$
+          - focus-metavariable: $PARAM
+    pattern-sinks:
+      - patterns:
+          - pattern-inside: |
+              {"role": "system", "content": $SINK, ...}
+          - focus-metavariable: $SINK
+      - patterns:
+          - pattern-inside: $CLIENT.messages.create(..., system=$SINK, ...)
+          - focus-metavariable: $SINK
+      - patterns:
+          - pattern-inside: SystemMessage(content=$SINK, ...)
+          - focus-metavariable: $SINK
+      - patterns:
+          - pattern-inside: SystemMessage($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, langchain, flask, django, fastapi]
+      cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"]
+      owasp:
+        - "LLM01:2025 - Prompt Injection"
+        - "LLM07:2025 - System Prompt Leakage"
+      confidence: MEDIUM
+      likelihood: HIGH
+      impact: MEDIUM
+      references:
+        - https://genai.owasp.org/llmrisk/llm01-prompt-injection/
+        - https://cwe.mitre.org/data/definitions/1427.html

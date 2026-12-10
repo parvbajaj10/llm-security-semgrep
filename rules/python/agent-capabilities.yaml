@@ -1,0 +1,52 @@
+rules:
+  - id: langchain-dangerous-code-enabled
+    message: >-
+      `$FLAG=True` lets the agent execute model-generated code or make arbitrary requests in this
+      process. LangChain requires the flag precisely because prompt injection turns these
+      components into remote code execution or SSRF. Remove it, or run the agent in an isolated
+      sandbox with no credentials, network egress controls and resource limits.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern: $FUNC(..., $FLAG=True, ...)
+      - metavariable-regex:
+          metavariable: $FLAG
+          regex: ^(allow_dangerous_code|allow_dangerous_requests|allow_dangerous_deserialization)$
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [langchain]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["LLM06:2025 - Excessive Agency", "LLM05:2025 - Improper Output Handling"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      references:
+        - https://python.langchain.com/docs/security/
+
+  - id: agent-code-or-shell-tool
+    message: >-
+      `$TOOL` gives the model a general-purpose code or shell interpreter. Any instruction that
+      reaches the context (a web page, an email, a file, another tool's output) can use it. Prefer
+      narrow tools, require human approval for each call, and isolate execution in a sandbox.
+    severity: WARNING
+    languages: [python]
+    pattern-either:
+      - pattern: PythonREPLTool(...)
+      - pattern: PythonREPL(...)
+      - pattern: PythonAstREPLTool(...)
+      - pattern: ShellTool(...)
+      - pattern: BashProcess(...)
+      - pattern: load_tools([..., "terminal", ...], ...)
+      - pattern: load_tools([..., "python_repl", ...], ...)
+    metadata:
+      category: security
+      subcategory: [audit]
+      technology: [langchain]
+      cwe: ["CWE-250: Execution with Unnecessary Privileges"]
+      owasp: ["LLM06:2025 - Excessive Agency"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
