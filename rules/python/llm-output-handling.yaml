@@ -1,0 +1,308 @@
+rules:
+  - id: llm-output-to-code-eval
+    message: >-
+      Output from an LLM call reaches $SINK. Model output is attacker-influenced: anyone who can
+      get text into the prompt (a user, a retrieved document, a web page, a tool result) can make
+      the model emit code. Treat it as untrusted input. If code execution is the feature, run it in
+      an isolated sandbox with no credentials or network, never in the application process.
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.chat.completions.create(...)
+      - pattern: $CLIENT.completions.create(...)
+      - pattern: $CLIENT.responses.create(...)
+      - pattern: $CLIENT.messages.create(...)
+      - pattern: $MODEL.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: ollama.chat(...)
+      - pattern: ollama.generate(...)
+      # LangChain / LangGraph runnables. Restricted by receiver name so unrelated
+      # `.invoke()` APIs (for example AWS Lambda clients) do not become sources.
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke(...)
+              - pattern: await $LLM.ainvoke(...)
+          - metavariable-regex:
+              metavariable: $LLM
+              regex: (?i).*(llm|chat|model|chain|agent|graph|runnable|claude|gpt|gemini|mistral|bedrock).*
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($SINK, ...)
+              - pattern: exec($SINK, ...)
+              - pattern: compile($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, langchain, gemini, litellm, ollama]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp:
+        - "LLM05:2025 - Improper Output Handling"
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
+
+  - id: llm-output-to-command-execution
+    message: >-
+      Output from an LLM call is used to build a shell or process command ($SINK). A prompt
+      injection anywhere in the model's context becomes command execution on this host. Map model
+      output to a fixed allowlist of operations instead of passing it to a shell.
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.chat.completions.create(...)
+      - pattern: $CLIENT.completions.create(...)
+      - pattern: $CLIENT.responses.create(...)
+      - pattern: $CLIENT.messages.create(...)
+      - pattern: $MODEL.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: ollama.chat(...)
+      - pattern: ollama.generate(...)
+      # LangChain / LangGraph runnables. Restricted by receiver name so unrelated
+      # `.invoke()` APIs (for example AWS Lambda clients) do not become sources.
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke(...)
+              - pattern: await $LLM.ainvoke(...)
+          - metavariable-regex:
+              metavariable: $LLM
+              regex: (?i).*(llm|chat|model|chain|agent|graph|runnable|claude|gpt|gemini|mistral|bedrock).*
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+    pattern-sanitizers:
+      # Indexing an UPPER_CASE constant mapping with model output selects from an allowlist.
+      - patterns:
+          - pattern: $ALLOWLIST[...]
+          - metavariable-regex:
+              metavariable: $ALLOWLIST
+              regex: ^[A-Z][A-Z0-9_]*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.system($SINK)
+              - pattern: os.popen($SINK, ...)
+              - pattern: subprocess.$FN($SINK, ..., shell=True, ...)
+              - pattern: subprocess.$FN([..., $SINK, ...], ...)
+              - pattern: subprocess.$FN($SINK, ...)
+              - pattern: asyncio.create_subprocess_shell($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, langchain, gemini, litellm, ollama]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp:
+        - "LLM05:2025 - Improper Output Handling"
+        - "LLM06:2025 - Excessive Agency"
+        - "A03:2021 - Injection"
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
+        - https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
+
+  - id: llm-output-to-sql
+    message: >-
+      Output from an LLM call is concatenated into a SQL statement ($SINK). Text-to-SQL features
+      are a prompt-injection-to-SQL-injection bridge: a user or a poisoned document can steer the
+      model into emitting `DROP TABLE` or a data-exfiltrating `UNION`. Execute generated SQL only
+      through a read-only role on a restricted schema, validate it with a SQL parser against an
+      allowlist of statement types and tables, and bind values as parameters.
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.chat.completions.create(...)
+      - pattern: $CLIENT.completions.create(...)
+      - pattern: $CLIENT.responses.create(...)
+      - pattern: $CLIENT.messages.create(...)
+      - pattern: $MODEL.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: ollama.chat(...)
+      - pattern: ollama.generate(...)
+      # LangChain / LangGraph runnables. Restricted by receiver name so unrelated
+      # `.invoke()` APIs (for example AWS Lambda clients) do not become sources.
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke(...)
+              - pattern: await $LLM.ainvoke(...)
+          - metavariable-regex:
+              metavariable: $LLM
+              regex: (?i).*(llm|chat|model|chain|agent|graph|runnable|claude|gpt|gemini|mistral|bedrock).*
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+    pattern-sanitizers:
+      # Indexing an UPPER_CASE constant mapping with model output selects from an allowlist.
+      - patterns:
+          - pattern: $ALLOWLIST[...]
+          - metavariable-regex:
+              metavariable: $ALLOWLIST
+              regex: ^[A-Z][A-Z0-9_]*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $CUR.execute($SINK, ...)
+              - pattern: $CUR.executemany($SINK, ...)
+              - pattern: $CUR.executescript($SINK, ...)
+              - pattern: sqlalchemy.text($SINK)
+              - pattern: text($SINK)
+              - pattern: pandas.read_sql($SINK, ...)
+              - pattern: pd.read_sql($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, langchain, sqlalchemy]
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"]
+      owasp:
+        - "LLM05:2025 - Improper Output Handling"
+        - "A03:2021 - Injection"
+      confidence: MEDIUM
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
+
+  - id: llm-output-to-html
+    message: >-
+      Output from an LLM call is rendered as raw HTML ($SINK). Models reproduce whatever markup is
+      in their context, so a prompt injection becomes stored or reflected XSS (and markdown image
+      tags become a data-exfiltration channel). Render model output as text, or sanitize it with an
+      allowlist sanitizer such as nh3/bleach before marking it safe.
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.chat.completions.create(...)
+      - pattern: $CLIENT.completions.create(...)
+      - pattern: $CLIENT.responses.create(...)
+      - pattern: $CLIENT.messages.create(...)
+      - pattern: $MODEL.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: ollama.chat(...)
+      - pattern: ollama.generate(...)
+      # LangChain / LangGraph runnables. Restricted by receiver name so unrelated
+      # `.invoke()` APIs (for example AWS Lambda clients) do not become sources.
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke(...)
+              - pattern: await $LLM.ainvoke(...)
+          - metavariable-regex:
+              metavariable: $LLM
+              regex: (?i).*(llm|chat|model|chain|agent|graph|runnable|claude|gpt|gemini|mistral|bedrock).*
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+    pattern-sanitizers:
+      - pattern: nh3.clean(...)
+      - pattern: bleach.clean(...)
+      - pattern: html.escape(...)
+      - pattern: markupsafe.escape(...)
+      - pattern: escape(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: markupsafe.Markup($SINK)
+              - pattern: Markup($SINK)
+              - pattern: flask.render_template_string($SINK, ...)
+              - pattern: render_template_string($SINK, ...)
+              - pattern: django.utils.safestring.mark_safe($SINK)
+              - pattern: mark_safe($SINK)
+              - pattern: $ST.markdown($SINK, ..., unsafe_allow_html=True, ...)
+              - pattern: $ST.html($SINK, ...)
+              - pattern: gr.HTML($SINK, ...)
+              - pattern: gradio.HTML($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, flask, django, streamlit, gradio]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp:
+        - "LLM05:2025 - Improper Output Handling"
+        - "A03:2021 - Injection"
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: MEDIUM
+      references:
+        - https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
+
+  - id: llm-output-to-outbound-request
+    message: >-
+      An LLM decides the URL of an outbound HTTP request ($SINK). Prompt injection can point it at
+      cloud metadata endpoints, internal services or an attacker's server (exfiltrating whatever is
+      in the URL or body). Resolve and validate the destination against an allowlist and block
+      private and link-local ranges before fetching.
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - pattern: $CLIENT.chat.completions.create(...)
+      - pattern: $CLIENT.completions.create(...)
+      - pattern: $CLIENT.responses.create(...)
+      - pattern: $CLIENT.messages.create(...)
+      - pattern: $MODEL.generate_content(...)
+      - pattern: litellm.completion(...)
+      - pattern: ollama.chat(...)
+      - pattern: ollama.generate(...)
+      # LangChain / LangGraph runnables. Restricted by receiver name so unrelated
+      # `.invoke()` APIs (for example AWS Lambda clients) do not become sources.
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke(...)
+              - pattern: await $LLM.ainvoke(...)
+          - metavariable-regex:
+              metavariable: $LLM
+              regex: (?i).*(llm|chat|model|chain|agent|graph|runnable|claude|gpt|gemini|mistral|bedrock).*
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+    pattern-sanitizers:
+      # Indexing an UPPER_CASE constant mapping with model output selects from an allowlist.
+      - patterns:
+          - pattern: $ALLOWLIST[...]
+          - metavariable-regex:
+              metavariable: $ALLOWLIST
+              regex: ^[A-Z][A-Z0-9_]*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$METHOD($SINK, ...)
+              - pattern: httpx.$METHOD($SINK, ...)
+              - pattern: urllib.request.urlopen($SINK, ...)
+              - pattern: $SESSION.get($SINK, ...)
+              - pattern: $SESSION.post($SINK, ...)
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(get|post|put|patch|delete|head|request|stream)$
+          - focus-metavariable: $SINK
+      - patterns:
+          - pattern-either:
+              - pattern: urllib.request.urlopen($SINK, ...)
+              - pattern: aiohttp.ClientSession().get($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, requests, httpx]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp:
+        - "LLM06:2025 - Excessive Agency"
+        - "A10:2021 - Server-Side Request Forgery (SSRF)"
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
