@@ -1,0 +1,146 @@
+rules:
+  - id: mcp-tool-command-injection
+    message: >-
+      An MCP tool argument reaches $SINK. Tool arguments are written by the model, so anything that
+      can influence the model (a prompt injection in a document, page or other tool result) controls
+      them. Never build shell commands from tool arguments: pass an argv list without a shell,
+      validate arguments against an allowlist, and keep the tool's scope as narrow as possible.
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MCP.tool(...)
+                  def $F(..., $ARG, ...):
+                    ...
+              - pattern-inside: |
+                  @$MCP.tool
+                  def $F(..., $ARG, ...):
+                    ...
+              - pattern-inside: |
+                  @$MCP.tool(...)
+                  async def $F(..., $ARG, ...):
+                    ...
+              - pattern-inside: |
+                  @$MCP.call_tool()
+                  async def $F(..., $ARG, ...):
+                    ...
+          - focus-metavariable: $ARG
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.system($SINK)
+              - pattern: os.popen($SINK, ...)
+              - pattern: subprocess.$FN($SINK, ..., shell=True, ...)
+              - pattern: subprocess.$FN(["sh", "-c", $SINK, ...], ...)
+              - pattern: subprocess.$FN(["bash", "-c", $SINK, ...], ...)
+              - pattern: asyncio.create_subprocess_shell($SINK, ...)
+              - pattern: eval($SINK, ...)
+              - pattern: exec($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [mcp, fastmcp]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["LLM06:2025 - Excessive Agency", "A03:2021 - Injection"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+        - https://genai.owasp.org/llmrisk/llm062025-excessive-agency/
+
+  - id: mcp-tool-path-traversal
+    message: >-
+      An MCP tool argument is used as a filesystem path ($SINK) without being confined to an allowed
+      root. A model steered by prompt injection can read `~/.ssh/id_rsa` or overwrite startup files.
+      Resolve the path (`Path(root, arg).resolve()`) and check `is_relative_to(root)` before use.
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MCP.tool(...)
+                  def $F(..., $ARG, ...):
+                    ...
+              - pattern-inside: |
+                  @$MCP.tool(...)
+                  async def $F(..., $ARG, ...):
+                    ...
+          - focus-metavariable: $ARG
+    pattern-sanitizers:
+      - patterns:
+          - pattern-inside: |
+              if $P.is_relative_to(...):
+                ...
+          - pattern: $P
+      - pattern: os.path.basename(...)
+      - pattern: werkzeug.utils.secure_filename(...)
+      - pattern: secure_filename(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($SINK, ...)
+              - pattern: pathlib.Path($SINK, ...).$METHOD(...)
+              - pattern: Path($SINK, ...).$METHOD(...)
+              - pattern: shutil.$FN($SINK, ...)
+              - pattern: os.remove($SINK)
+              - pattern: os.unlink($SINK)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [mcp, fastmcp]
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')"]
+      owasp: ["LLM06:2025 - Excessive Agency", "A01:2021 - Broken Access Control"]
+      confidence: MEDIUM
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
+
+  - id: mcp-tool-ssrf
+    message: >-
+      An MCP tool fetches a URL taken from its arguments ($SINK). Without destination validation the
+      model can be steered to cloud metadata endpoints (169.254.169.254), internal admin panels or
+      an attacker's collector. Allowlist hosts or resolve and block private, loopback and link-local
+      addresses before connecting.
+    severity: WARNING
+    languages: [python]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$MCP.tool(...)
+                  def $F(..., $ARG, ...):
+                    ...
+              - pattern-inside: |
+                  @$MCP.tool(...)
+                  async def $F(..., $ARG, ...):
+                    ...
+          - focus-metavariable: $ARG
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$METHOD($SINK, ...)
+              - pattern: httpx.$METHOD($SINK, ...)
+              - pattern: await $CLIENT.get($SINK, ...)
+              - pattern: urllib.request.urlopen($SINK, ...)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [mcp, fastmcp]
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["LLM06:2025 - Excessive Agency", "A10:2021 - Server-Side Request Forgery (SSRF)"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices
