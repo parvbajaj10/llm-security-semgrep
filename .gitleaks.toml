@@ -1,0 +1,8 @@
+# Rule test files intentionally contain fake, key-shaped strings for the
+# hardcoded-llm-api-key rule to detect. Everything else is scanned normally.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials in rule test fixtures"
+paths = ['''^rules/python/hardcoded-llm-keys\.py$''']
