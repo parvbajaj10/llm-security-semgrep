@@ -1,0 +1,41 @@
+rules:
+  - id: js-mcp-tool-command-injection
+    message: >-
+      An MCP tool argument reaches $SINK. Tool arguments are chosen by the model and therefore by
+      anyone who can inject text into its context. Use execFile/spawn with an argv array and no
+      shell, and validate arguments against an allowlist.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $SERVER.tool($NAME, ..., async ($ARGS) => { ... })
+              - pattern-inside: $SERVER.registerTool($NAME, ..., async ($ARGS) => { ... })
+          - focus-metavariable: $ARGS
+      - patterns:
+          - pattern-either:
+              - pattern-inside: '$SERVER.tool($NAME, ..., async ({..., $ARG, ...}) => { ... })'
+              - pattern-inside: '$SERVER.registerTool($NAME, ..., async ({..., $ARG, ...}) => { ... })'
+          - focus-metavariable: $ARG
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($SINK, ...)
+              - pattern: execSync($SINK, ...)
+              - pattern: $CP.exec($SINK, ...)
+              - pattern: $CP.execSync($SINK, ...)
+              - pattern: 'spawn($SINK, ..., {..., shell: true, ...})'
+              - pattern: eval($SINK)
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [mcp, node.js]
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"]
+      owasp: ["LLM06:2025 - Excessive Agency", "A03:2021 - Injection"]
+      confidence: MEDIUM
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://modelcontextprotocol.io/specification/draft/basic/security_best_practices

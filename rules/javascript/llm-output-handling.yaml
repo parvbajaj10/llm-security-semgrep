@@ -1,0 +1,85 @@
+rules:
+  - id: js-llm-output-to-code-execution
+    message: >-
+      Output from an LLM call reaches $SINK. Model output is attacker-influenced through anything in
+      the prompt context, so this is prompt injection to remote code execution. Map the output to a
+      fixed set of operations, or execute it only in an isolated sandbox.
+    severity: ERROR
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await generateText(...)
+      - pattern: await generateObject(...)
+      - pattern: await $MODEL.generateContent(...)
+      - patterns:
+          - pattern: await $LLM.invoke(...)
+          - metavariable-regex:
+              metavariable: $LLM
+              regex: (?i).*(llm|chat|model|chain|agent|graph|claude|gpt|gemini).*
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($SINK)
+              - pattern: new Function(..., $SINK)
+              - pattern: Function(..., $SINK)
+              - pattern: vm.runInNewContext($SINK, ...)
+              - pattern: vm.runInThisContext($SINK, ...)
+              - pattern: $CP.exec($SINK, ...)
+              - pattern: $CP.execSync($SINK, ...)
+              - pattern: exec($SINK, ...)
+              - pattern: execSync($SINK, ...)
+              - pattern: '$CP.spawn($SINK, ..., {..., shell: true, ...})'
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, vercel-ai-sdk, langchainjs, node.js]
+      cwe: ["CWE-94: Improper Control of Generation of Code ('Code Injection')"]
+      owasp: ["LLM05:2025 - Improper Output Handling", "A03:2021 - Injection"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
+
+  - id: js-llm-output-to-html
+    message: >-
+      Output from an LLM call is inserted as raw HTML ($SINK). Models repeat markup from their
+      context, so prompt injection becomes XSS, and markdown/HTML images become a zero-click
+      exfiltration channel. Render as text, or sanitize with DOMPurify first.
+    severity: WARNING
+    languages: [javascript, typescript]
+    mode: taint
+    pattern-sources:
+      - pattern: await $CLIENT.chat.completions.create(...)
+      - pattern: await $CLIENT.responses.create(...)
+      - pattern: await $CLIENT.messages.create(...)
+      - pattern: await generateText(...)
+      - pattern: await $MODEL.generateContent(...)
+    pattern-sanitizers:
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: sanitizeHtml(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $SINK
+              - pattern: $EL.outerHTML = $SINK
+              - pattern: $EL.insertAdjacentHTML($POS, $SINK)
+              - pattern: document.write($SINK)
+              - pattern: |
+                  <$TAG dangerouslySetInnerHTML={{__html: $SINK}} />
+          - focus-metavariable: $SINK
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, vercel-ai-sdk, react, browser]
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation ('Cross-site Scripting')"]
+      owasp: ["LLM05:2025 - Improper Output Handling", "A03:2021 - Injection"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: MEDIUM
+      references:
+        - https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
