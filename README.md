@@ -103,6 +103,12 @@ In CI with SARIF upload to GitHub code scanning:
 - **Every rule is tested both ways.** Each rule file has a sibling test file annotated with
   `# ruleid:` (must fire) and `# ok:` (must not fire); `semgrep --test` runs in CI.
 
+## Fixing findings
+
+[docs/remediation.md](docs/remediation.md) has secure patterns for every rule class: allowlist
+dispatch for model-chosen actions, layered controls for text-to-SQL, sanitized rendering,
+SSRF-safe fetching, root-confined MCP file access and safe model loading.
+
 ## Pairs with
 
 [mcp-audit](https://github.com/parvbajaj10/mcp-audit) covers the *configuration* side of MCP
