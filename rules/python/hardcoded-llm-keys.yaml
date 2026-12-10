@@ -1,0 +1,28 @@
+rules:
+  - id: hardcoded-llm-api-key
+    message: >-
+      An LLM provider API key is hard-coded. Keys in source end up in git history, container
+      images and logs, and leaked LLM keys are abused within minutes for paid inference. Load it
+      from the environment or a secrets manager and rotate this one.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: $CLIENT(..., api_key="$KEY", ...)
+          - pattern: openai.api_key = "$KEY"
+          - pattern: os.environ["$NAME"] = "$KEY"
+          - pattern: os.environ.setdefault("$NAME", "$KEY")
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^(sk-ant-[A-Za-z0-9_\-]{20,}|sk-(proj-|svcacct-)?[A-Za-z0-9_\-]{20,}|AIza[0-9A-Za-z_\-]{35}|gsk_[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{30,}|r8_[A-Za-z0-9]{20,})$
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [openai, anthropic, gemini, groq, huggingface, replicate]
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      owasp: ["LLM02:2025 - Sensitive Information Disclosure", "A07:2021 - Identification and Authentication Failures"]
+      confidence: HIGH
+      likelihood: HIGH
+      impact: MEDIUM
+      references:
+        - https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/

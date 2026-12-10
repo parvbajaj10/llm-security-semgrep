@@ -1,0 +1,55 @@
+rules:
+  - id: hf-trust-remote-code
+    message: >-
+      `trust_remote_code=True` downloads and executes Python from the model repository at load
+      time. Anyone who can push to that repo (or hijack it) gets code execution on this machine.
+      Use models whose architecture ships with transformers, or pin `revision=` to a reviewed
+      commit hash and vendor the code.
+    severity: WARNING
+    languages: [python]
+    patterns:
+      - pattern-either:
+          - pattern: $X.from_pretrained(..., trust_remote_code=True, ...)
+          - pattern: pipeline(..., trust_remote_code=True, ...)
+          - pattern: transformers.pipeline(..., trust_remote_code=True, ...)
+          - pattern: load_dataset(..., trust_remote_code=True, ...)
+      - pattern-not: $X.from_pretrained(..., revision=$REV, ...)
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [huggingface, transformers]
+      cwe: ["CWE-494: Download of Code Without Integrity Check"]
+      owasp: ["LLM03:2025 - Supply Chain"]
+      confidence: HIGH
+      likelihood: MEDIUM
+      impact: HIGH
+      references:
+        - https://genai.owasp.org/llmrisk/llm032025-supply-chain/
+        - https://huggingface.co/docs/transformers/models#custom-models
+
+  - id: unsafe-model-deserialization
+    message: >-
+      This call deserializes with pickle, which executes code embedded in the file. Model weights from
+      a hub, a bucket or a user upload are untrusted input. Use `torch.load(..., weights_only=True)`
+      (the default since PyTorch 2.6), safetensors, or `allow_pickle=False`.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - patterns:
+          - pattern: torch.load(...)
+          - pattern-not: torch.load(..., weights_only=True, ...)
+      - pattern: numpy.load(..., allow_pickle=True, ...)
+      - pattern: np.load(..., allow_pickle=True, ...)
+      - pattern: joblib.load(...)
+    metadata:
+      category: security
+      subcategory: [vuln]
+      technology: [pytorch, numpy, scikit-learn]
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["LLM03:2025 - Supply Chain", "LLM04:2025 - Data and Model Poisoning"]
+      confidence: MEDIUM
+      likelihood: MEDIUM
+      impact: HIGH
+      references:
+        - https://pytorch.org/docs/stable/generated/torch.load.html
+        - https://huggingface.co/docs/hub/security-pickle
